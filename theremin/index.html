@@ -9,13 +9,14 @@
   canvas { image-rendering: auto; touch-action: none; }
   .setup { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-bottom: 10px; }
   #go, #free { font-weight: bold; font-size: 18px; padding: 8px 20px; }
+  h1 .wreath { vertical-align: middle; }
   #go { background: #18a84a; border-color: #4dff88; color: #fff; }
   #go:disabled { opacity: 0.5; cursor: default; }
 </style>
 </head>
 <body>
 <a class="back" href="../music.html">← 🎼 Music</a>
-<h1>THEREMIN HERO</h1>
+<h1><svg class="wreath" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><g fill="none" stroke="#1e8a45" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 6"><circle cx="24" cy="24" r="15"/></g><g fill="none" stroke="#2fbf62" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 5.5" stroke-dashoffset="3"><circle cx="24" cy="24" r="15"/></g><g fill="#e5303a"><circle cx="12" cy="17" r="2"/><circle cx="35" cy="14" r="2"/><circle cx="38" cy="31" r="2"/><circle cx="16" cy="37" r="2"/></g><path d="M24 40l-7 7 7-3 7 3z" fill="#e5303a"/><path d="M24 40c-5-5-9-1-6 2zM24 40c5-5 9-1 6 2z" fill="#c4202a"/><circle cx="24" cy="40" r="2" fill="#a01822"/></svg> THEREMIN HERO <svg class="wreath" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><g fill="none" stroke="#1e8a45" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 6"><circle cx="24" cy="24" r="15"/></g><g fill="none" stroke="#2fbf62" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 5.5" stroke-dashoffset="3"><circle cx="24" cy="24" r="15"/></g><g fill="#e5303a"><circle cx="12" cy="17" r="2"/><circle cx="35" cy="14" r="2"/><circle cx="38" cy="31" r="2"/><circle cx="16" cy="37" r="2"/></g><path d="M24 40l-7 7 7-3 7 3z" fill="#e5303a"/><path d="M24 40c-5-5-9-1-6 2zM24 40c5-5 9-1 6 2z" fill="#c4202a"/><circle cx="24" cy="40" r="2" fill="#a01822"/></svg></h1>
 <div id="bar"></div>
 <div class="setup">
   <label>Piece <select id="piece"></select></label>
@@ -23,7 +24,8 @@
     <option value="easy">Easy — snaps to the notes, ±50 cents</option>
     <option value="normal">Normal — ±30 cents; dynamics and vibrato add points</option>
     <option value="hard">Hard — ±15 cents, at the marked loudness, vibrato where asked</option></select></label>
-  <label>Speed <select id="speed"><option value="0.75">75%</option><option value="1">100%</option></select></label>
+  <label>Speed <select id="speed"><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option></select></label>
+  <label>Length <select id="part"></select></label>
   <button id="go">Play</button>
   <button id="free">Free play</button>
 </div>
@@ -61,7 +63,7 @@ const CYCLE = 0.18;        // seconds: pitch is graded on its average over about
 const VIB_SETTLE = 0.35;   // seconds into a note before vibrato is asked for
 const LOUD_TOL = 0.2;      // loudness within this of the marked one counts
 
-const opts = { level: 'easy', speed: '1', roll: 'volume', guide: true, piece: 'ode', motion: 0.3 };
+const opts = { level: 'easy', speed: '1', roll: 'volume', guide: true, piece: 'ode', part: 'all', motion: 0.3 };
 const OPTS_KEY = 'mugicThereminOpts1';
 try { Object.assign(opts, JSON.parse(localStorage.getItem(OPTS_KEY)) || {}); } catch (e) {}
 const saveOpts = () => { try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch (e) {} };
@@ -74,10 +76,10 @@ Mugic.mountPanel($('bar'), $('tuning'), {
     ['Vibrato motion', `<input type="range" id="motion" min="0.05" max="3" step="0.05">`, 'motionVal'],
   ],
 });
-for (const id of ['level', 'speed', 'roll', 'guide', 'motion']) {
+for (const id of ['level', 'speed', 'part', 'roll', 'guide', 'motion']) {
   const e = $(id), key = e.type === 'checkbox' ? 'checked' : 'value';
   e[key] = opts[id];
-  e.onchange = e.oninput = () => { opts[id] = e.type === 'range' ? +e.value : e[key]; saveOpts(); if (id === 'level') showBoard(); };
+  e.onchange = e.oninput = () => { opts[id] = e.type === 'range' ? +e.value : e[key]; saveOpts(); if (id === 'level') showBoard(); if (id === 'speed' || id === 'part') setSection(); };
 }
 
 // ---------- sound: a theremin voice (glides), a quiet guide voice, a soft accompaniment, all in a small hall ----------
@@ -155,7 +157,7 @@ $('piece').innerHTML = THEREMIN_PIECES.list.map(p =>
   `<option value="${p.id}" ${p.coming ? 'disabled' : ''}>${p.composer} — ${p.title}${p.coming ? ' (coming)' : ''}</option>`).join('');
 let piece = playable.find(p => p.id === opts.piece) || playable[0];
 $('piece').value = piece.id;
-$('piece').onchange = e => { piece = playable.find(p => p.id === e.target.value); opts.piece = piece.id; saveOpts(); stop(); showBoard(); };
+$('piece').onchange = e => { piece = playable.find(p => p.id === e.target.value); opts.piece = piece.id; saveOpts(); stop(); setSection(); showBoard(); };
 
 const cv = $('stage'), g2 = cv.getContext('2d');
 const W = cv.width, H = cv.height, KEYS = 64, NOW_X = 330, PX_PER_SEC = 150, TOP = 92, BOTTOM = H - 30;
@@ -172,18 +174,30 @@ const mOfY = y => game.range.lo + (BOTTOM - y) / (BOTTOM - TOP) * (game.range.hi
 game.range = layout(piece, false);
 
 const spb = () => 60 / (piece.tempo * +opts.speed);   // seconds per beat
-const beatNow = () => (Sound.now() - game.t0) / spb();
+const beatNow = () => game.from + (Sound.now() - game.t0) / spb();
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+// the part of the piece to play, on bar lines: game.from..game.to (beats); the Length menu shows how long each takes
+function setSection() {
+  const bpb = piece.beatsPerBar, half = Math.ceil(piece.end / bpb / 2) * bpb;
+  const parts = { all: ['Whole piece', 0, piece.end], first: ['First half', 0, half], second: ['Second half', half, piece.end] };
+  if (!parts[opts.part]) opts.part = 'all';
+  $('part').innerHTML = Object.entries(parts).map(([k, [n, a, b]]) => `<option value="${k}">${n} — ${mmss((b - a) * spb())}</option>`).join('');
+  $('part').value = opts.part;
+  [, game.from, game.to] = parts[opts.part];
+}
+setSection();
 const COUNT_IN = () => piece.beatsPerBar;
 
 function start(free) {
   Sound.init();
   game.range = layout(piece, free);
-  Object.assign(game, { free, trail: [], tally: { total: 0, pitch: 0, loud: 0, loudTotal: 0, vib: 0, vibTotal: 0, all: 0 }, rest: 0, hint: null, noteScore: piece.melody.map(() => ({ good: 0, total: 0 })), report: null, posted: false });
+  Object.assign(game, { free, trail: [], tally: { total: 0, pitch: 0, loud: 0, loudTotal: 0, vib: 0, vibTotal: 0, all: 0 }, rest: 0, hint: null, partOf: piece.melody.filter(n => n[0] >= game.from && n[0] < game.to).length, noteScore: piece.melody.map(() => ({ good: 0, total: 0 })), report: null, posted: false });
   if (free) { game.state = 'free'; return; }
   game.state = 'play';
   game.t0 = Sound.now() + 0.4 + COUNT_IN() * spb();
   for (let k = 0; k < COUNT_IN(); ++k) Sound.click(game.t0 - (COUNT_IN() - k) * spb(), k === 0);
-  game.nextAcc = 0; game.nextGuide = 0;
+  const first = list => Math.max(0, list.findIndex(n => n[0] >= game.from));
+  game.nextAcc = first(piece.accomp); game.nextGuide = first(piece.melody);
 }
 function stop() { game.state = 'title'; Sound.silence(); }
 $('go').onclick = () => { if (game.state === 'play') stop(); else start(false); };
@@ -191,7 +205,7 @@ $('free').onclick = () => { if (game.state === 'free') stop(); else start(true);
 
 // schedule what's due in the next 0.3 s
 function schedule() {
-  const until = Sound.now() + 0.3, T = b => game.t0 + b * spb();
+  const until = Sound.now() + 0.3, T = b => game.t0 + (b - game.from) * spb();
   while (game.nextAcc < piece.accomp.length && T(piece.accomp[game.nextAcc][0]) < until) {
     const [b, m, d] = piece.accomp[game.nextAcc++]; Sound.note(m, T(b), d * spb());
   }
@@ -304,8 +318,8 @@ function frame() {
         target = piece.melody[i][1];
         noteStart = performance.now() / 1000 - (b - piece.melody[i][0]) * spb();
         state = score(i, b, inp, dt);
-      } else if (b > 0 && inp.vol > 0.4 && opts.level !== 'easy') game.rest += dt;   // sounding through a rest
-      if ((b - piece.end) * spb() > 1) finish();
+      } else if (b > game.from && inp.vol > 0.4 && opts.level !== 'easy') game.rest += dt;   // sounding through a rest
+      if ((b - game.to) * spb() > 1) finish();
     }
   } else Sound.silence();
   game.trail.push({ t: nowMs / 1000, m: inp.m, vol: inp.vol, state });
@@ -362,9 +376,9 @@ function finish() {
   Sound.silence();
   const { pct, parts } = result();
   const hit = game.noteScore.filter(n => n.total && n.good / n.total >= 0.7).length;
-  game.report = { pct, hit, of: piece.melody.length, parts };
+  game.report = { pct, hit, of: game.partOf, parts };
   game.state = 'done';
-  if (Mugic.connected && !game.posted) {
+  if (Mugic.connected && !game.posted && opts.part === 'all') {
     game.posted = true;
     Scores.submit({ ...board(), score: pct }).then(showBoard);
   }
@@ -386,7 +400,7 @@ function draw(inp, state, target) {
   // the melody bars and your trail, right of the keyboard
   g2.save(); g2.beginPath(); g2.rect(KEYS, 0, W - KEYS, H); g2.clip();
   if (game.state !== 'free') {
-    const b = game.state === 'play' ? beatNow() : game.state === 'done' ? piece.end : -COUNT_IN();
+    const b = game.state === 'play' ? beatNow() : game.state === 'done' ? game.to : game.from - COUNT_IN();
     const xOf = beat => NOW_X + (beat - b) * spb() * PX_PER_SEC;
     piece.melody.forEach(([s, m, d], i) => {
       const x0 = xOf(s), x1 = xOf(s + d);
@@ -432,7 +446,7 @@ function draw(inp, state, target) {
   // volume meter
   g2.fillStyle = '#1a1f2c'; g2.fillRect(W - 24, TOP, 12, BOTTOM - TOP);
   g2.fillStyle = '#4da3ff'; g2.fillRect(W - 24, BOTTOM - (BOTTOM - TOP) * inp.vol, 12, (BOTTOM - TOP) * inp.vol);
-  const want = game.state === 'play' && beatNow() >= 0 && opts.level !== 'easy' && opts.roll === 'volume' ? PIECES_LOUD(beatNow()) : null;
+  const want = game.state === 'play' && beatNow() >= game.from && opts.level !== 'easy' && opts.roll === 'volume' ? PIECES_LOUD(beatNow()) : null;
   if (want != null) {   // the marked loudness: a band on the meter
     const y0 = BOTTOM - (BOTTOM - TOP) * Math.min(1, want + LOUD_TOL), y1 = BOTTOM - (BOTTOM - TOP) * Math.max(0, want - LOUD_TOL);
     g2.strokeStyle = '#4dff88'; g2.lineWidth = 2; g2.strokeRect(W - 28, y0, 20, y1 - y0); g2.lineWidth = 1;
@@ -443,7 +457,7 @@ function draw(inp, state, target) {
   else if (game.state === 'free') { big = 'Free play'; small = 'Tilt for pitch, twist to fade. Press Free play again to stop.'; }
   else if (game.state === 'play') {
     const b = beatNow();
-    if (b < 0) { big = `Get ready… ${Math.ceil(-b)}`; small = `${piece.composer} — ${piece.title}`; }
+    if (b < game.from) { big = `Get ready… ${Math.ceil(game.from - b)}`; small = `${piece.composer} — ${piece.title}`; }
     else {
       const pct = game.tally.total ? result().pct : 100;
       const first = piece.melody[0][0];
@@ -460,6 +474,10 @@ function draw(inp, state, target) {
     const extra = [r.parts.loud != null && 'dynamics ' + pc(r.parts.loud), r.parts.vib != null && 'vibrato ' + pc(r.parts.vib)].filter(Boolean).join(' · ');
     r.extra = extra; small = (r.extra ? r.extra + ' · ' : '') + (r.pct >= 80 ? 'Clara would be proud. Press Play to go again.' : 'Press Play to go again.');
     color = r.pct >= 70 ? '#4dff88' : '#4da3ff';
+  }
+  if (game.state === 'play' && beatNow() >= game.from) {   // time left
+    g2.textAlign = 'right'; g2.fillStyle = '#c8d0e0'; g2.font = 'bold 16px ui-monospace, monospace';
+    g2.fillText(`${mmss(Math.max(0, (game.to - beatNow()) * spb()))} left`, W - 36, 26); g2.textAlign = 'left';
   }
   g2.textAlign = 'center'; g2.fillStyle = color; g2.font = 'bold 30px ui-monospace, monospace'; g2.fillText(big, W / 2, 42);
   g2.fillStyle = '#7a8499'; g2.font = '14px ui-monospace, monospace'; g2.fillText(small, W / 2, 66); g2.textAlign = 'left';
