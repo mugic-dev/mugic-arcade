@@ -79,7 +79,7 @@ Mugic.mountPanel($('bar'), $('tuning'), {
 for (const id of ['level', 'speed', 'part', 'roll', 'guide', 'motion']) {
   const e = $(id), key = e.type === 'checkbox' ? 'checked' : 'value';
   e[key] = opts[id];
-  e.onchange = e.oninput = () => { opts[id] = e.type === 'range' ? +e.value : e[key]; saveOpts(); if (id === 'level') showBoard(); if (id === 'speed' || id === 'part') setSection(); };
+  e.onchange = e.oninput = () => { opts[id] = e.type === 'range' ? +e.value : e[key]; saveOpts(); if (id === 'level') showBoard(); if (id === 'speed' || id === 'part') setSection(); if (id === 'part') showBoard(); };
 }
 
 // ---------- sound: a theremin voice (glides), a quiet guide voice, a soft accompaniment, all in a small hall ----------
@@ -176,14 +176,20 @@ game.range = layout(piece, false);
 const spb = () => 60 / (piece.tempo * +opts.speed);   // seconds per beat
 const beatNow = () => game.from + (Sound.now() - game.t0) / spb();
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-// the part of the piece to play, on bar lines: game.from..game.to (beats); the Length menu shows how long each takes
+// a long piece is cut on bar lines into parts of about PART_SECS (at its own tempo), 2 to 4 of them; short ones stay whole.
+// game.starts are the parts' first beats; game.from..game.to is what is played (the whole piece or one part)
+const PART_SECS = 75, MAX_PARTS = 4;
+const partAt = b => game.starts.filter(s => s <= b + 1e-6).length;   // 1-based
 function setSection() {
-  const bpb = piece.beatsPerBar, half = Math.ceil(piece.end / bpb / 2) * bpb;
-  const parts = { all: ['Whole piece', 0, piece.end], first: ['First half', 0, half], second: ['Second half', half, piece.end] };
-  if (!parts[opts.part]) opts.part = 'all';
-  $('part').innerHTML = Object.entries(parts).map(([k, [n, a, b]]) => `<option value="${k}">${n} — ${mmss((b - a) * spb())}</option>`).join('');
+  const bpb = piece.beatsPerBar, bars = Math.ceil(piece.end / bpb);
+  const n = clamp(Math.round(piece.end * 60 / piece.tempo / PART_SECS), 1, MAX_PARTS);
+  game.starts = Array.from({ length: n }, (_, k) => Math.round(k * bars / n) * bpb);
+  const cuts = [...game.starts, piece.end], opt = [['all', 'Whole piece', 0, piece.end]];
+  if (n > 1) game.starts.forEach((s, k) => opt.push([String(k + 1), `Part ${k + 1} of ${n}`, s, cuts[k + 1]]));
+  if (!opt.some(o => o[0] === opts.part)) opts.part = 'all';
+  $('part').innerHTML = opt.map(([k, name, a, b]) => `<option value="${k}">${name} — ${mmss((b - a) * spb())}</option>`).join('');
   $('part').value = opts.part;
-  [, game.from, game.to] = parts[opts.part];
+  [, , game.from, game.to] = opt.find(o => o[0] === opts.part);
 }
 setSection();
 const COUNT_IN = () => piece.beatsPerBar;
@@ -378,7 +384,7 @@ function finish() {
   const hit = game.noteScore.filter(n => n.total && n.good / n.total >= 0.7).length;
   game.report = { pct, hit, of: game.partOf, parts };
   game.state = 'done';
-  if (Mugic.connected && !game.posted && opts.part === 'all') {
+  if (Mugic.connected && !game.posted) {
     game.posted = true;
     Scores.submit({ ...board(), score: pct }).then(showBoard);
   }
@@ -416,6 +422,12 @@ function draw(inp, state, target) {
       }
       if (x0 > KEYS && x1 - x0 > 26 && row > 9) { g2.fillStyle = '#e8f0ff'; g2.font = '10px ui-monospace, monospace'; g2.fillText(noteName(m), x0 + 4, y + 3); }
     });
+    for (const [k, st] of game.starts.entries()) {   // part markers on the bar lines
+      const x = xOf(st);
+      if (game.starts.length < 2 || x < KEYS || x > W) continue;
+      g2.strokeStyle = '#e8c35a'; g2.setLineDash([4, 5]); g2.beginPath(); g2.moveTo(x, TOP); g2.lineTo(x, BOTTOM); g2.stroke(); g2.setLineDash([]);
+      g2.fillStyle = '#e8c35a'; g2.font = 'bold 12px ui-monospace, monospace'; g2.fillText(`Part ${k + 1}`, x + 4, TOP + 12);
+    }
     // the dynamics, above the lane (Normal, Hard, roll = volume)
     if (piece.dynamics && opts.level !== 'easy' && opts.roll === 'volume') {
       g2.font = 'italic bold 15px Georgia, serif'; g2.fillStyle = '#c8d0e0'; g2.strokeStyle = '#c8d0e0';
@@ -477,7 +489,7 @@ function draw(inp, state, target) {
   }
   if (game.state === 'play' && beatNow() >= game.from) {   // time left
     g2.textAlign = 'right'; g2.fillStyle = '#c8d0e0'; g2.font = 'bold 16px ui-monospace, monospace';
-    g2.fillText(`${mmss(Math.max(0, (game.to - beatNow()) * spb()))} left`, W - 36, 26); g2.textAlign = 'left';
+    g2.fillText((game.starts.length > 1 ? `Part ${partAt(beatNow())}/${game.starts.length} · ` : '') + `${mmss(Math.max(0, (game.to - beatNow()) * spb()))} left`, W - 36, 26); g2.textAlign = 'left';
   }
   g2.textAlign = 'center'; g2.fillStyle = color; g2.font = 'bold 30px ui-monospace, monospace'; g2.fillText(big, W / 2, 42);
   g2.fillStyle = '#7a8499'; g2.font = '14px ui-monospace, monospace'; g2.fillText(small, W / 2, 66); g2.textAlign = 'left';
@@ -493,10 +505,10 @@ cv.addEventListener('pointerdown', e => { game.mouse.y = toCanvas(e); game.mouse
 cv.addEventListener('pointerup', () => { game.mouse.down = false; });
 
 // scoreboard: one game id per level (the table's mode only allows normal/hard), the piece's number as its level
-const board = () => ({ game: 'theremin' + opts.level, level: THEREMIN_PIECES.list.indexOf(piece) + 1 });
+const board = () => ({ game: 'theremin' + opts.level, level: THEREMIN_PIECES.list.indexOf(piece) + 1 + 20 * (+opts.part || 0) });   // each part has its own table
 const LEVELS = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' };
 const showBoard = () => {
-  $('boardTitle').textContent = `GLOBAL TOP 10 — ${piece.title.toUpperCase()} — ${LEVELS[opts.level]}`;
+  $('boardTitle').textContent = `GLOBAL TOP 10 — ${piece.title.toUpperCase()}${+opts.part ? ' PART ' + opts.part : ''} — ${LEVELS[opts.level]}`;
   Scores.top(board().game, board()).then(rows => Scores.render($('board'), rows, '%'));
 };
 showBoard();
